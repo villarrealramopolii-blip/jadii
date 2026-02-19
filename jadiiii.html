@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventory & Cash Manager</title>
+    <!-- CDN untuk QR Code -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.3/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+
+
+</head>
+<body>
+    <div class="container">
+        <h1>Inventory & Cash Manager</h1>
+        <div class="nav">
+            <button onclick="showPage('dashboard')" class="active">Dashboard</button>
+            <button onclick="showPage('add')">Add Transaction</button>
+            <button onclick="showPage('history')">History</button>
+            <button onclick="showPage('qr-gen')">QR Generator</button>
+            <button onclick="showPage('qr-scan')">QR Scanner</button>
+        </div>
+
+        <!-- Dashboard -->
+        <div id="dashboard" class="page active">
+            <h2>Dashboard</h2>
+            <div class="summary">
+                <div><strong>Uang Masuk:</strong> <span id="uangMasuk">0</span></div>
+                <div><strong>Uang Keluar:</strong> <span id="uangKeluar">0</span></div>
+                <div><strong>Saldo:</strong> <span id="saldo">0</span></div>
+                <div><strong>Barang Masuk:</strong> <span id="barangMasuk">0</span></div>
+                <div><strong>Barang Keluar:</strong> <span id="barangKeluar">0</span></div>
+                <div><strong>Stok:</strong> <span id="stok">0</span></div>
+            </div>
+        </div>
+
+        <!-- Add Transaction -->
+        <div id="add" class="page">
+            <h2>Add Transaction</h2>
+            <form id="transactionForm">
+                <div class="form-group">
+                    <label>Type:</label>
+                    <select id="type">
+                        <option value="uangMasuk">Uang Masuk</option>
+                        <option value="uangKeluar">Uang Keluar</option>
+                        <option value="barangMasuk">Barang Masuk</option>
+                        <option value="barangKeluar">Barang Keluar</option>
+                    </select>
+                </div>
+                <div class="form-group" id="amountGroup">
+                    <label>Amount (Rp):</label>
+                    <input type="number" id="amount" placeholder="0">
+                </div>
+                <div class="form-group" id="quantityGroup" style="display: none;">
+                    <label>Quantity:</label>
+                    <input type="number" id="quantity" placeholder="0">
+                </div>
+                <div class="form-group">
+                    <label>Description:</label>
+                    <textarea id="description" rows="3"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Date:</label>
+                    <input type="date" id="date" value="">
+                </div>
+                <button type="submit" class="btn">Add Transaction</button>
+            </form>
+        </div>
+
+        <!-- History -->
+        <div id="history" class="page">
+            <h2>Transaction History</h2>
+            <div id="historyList"></div>
+        </div>
+
+        <!-- QR Generator -->
+        <div id="qr-gen" class="page">
+            <h2>QR Code Generator</h2>
+            <div class="qr-container">
+                <canvas id="qrCanvas"></canvas>
+                <div class="qr-data" id="qrDataText"></div> <!-- Tampilkan data sebagai teks untuk copy -->
+            </div>
+            <button onclick="generateQR()" class="btn">Generate QR</button>
+            <button onclick="downloadQR()" class="btn">Download QR</button>
+        </div>
+
+        <!-- QR Scanner -->
+        <div id="qr-scan" class="page">
+            <h2>QR Code Scanner</h2>
+            <div class="scanner">
+                <div id="qr-reader"></div>
+                <button onclick="startScan()" class="btn">Start Scan</button>
+                <div id="scanResult"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // State
+        let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
+        let scanner = null;
+
+        // Show Page
+        function showPage(pageId) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+            document.getElementById(pageId).classList.add('active');
+            document.querySelector(`[onclick="showPage('${pageId}')"]`).classList.add('active');
+            if (pageId === 'dashboard') updateDashboard();
+            if (pageId === 'history') updateHistory();
+        }
+
+        // Update Dashboard
+        function updateDashboard() {
+            let totals = { uangMasuk: 0, uangKeluar: 0, barangMasuk: 0, barangKeluar: 0 };
+            transactions.forEach(t => {
+                if (t.type === 'uangMasuk') totals.uangMasuk += t.amount || 0;
+                if (t.type === 'uangKeluar') totals.uangKeluar += t.amount || 0;
+                if (t.type === 'barangMasuk') totals.barangMasuk += t.quantity || 0;
+                if (t.type === 'barangKeluar') totals.barangKeluar += t.quantity || 0;
+            });
+            document.getElementById('uangMasuk').textContent = totals.uangMasuk.toLocaleString('id-ID');
+            document.getElementById('uangKeluar').textContent = totals.uangKeluar.toLocaleString('id-ID');
+            document.getElementById('saldo').textContent = (totals.uangMasuk - totals.uangKeluar).toLocaleString('id-ID');
+            document.getElementById('barangMasuk').textContent = totals.barangMasuk;
+            document.getElementById('barangKeluar').textContent = totals.barangKeluar;
+            document.getElementById('stok').textContent = totals.barangMasuk - totals.barangKeluar;
+        }
+
+        // Form Submit
+        document.getElementById('transactionForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const type = document.getElementById('type').value;
+            const amount = parseFloat(document.getElementById('amount').value) || 0;
+            const quantity = parseInt(document.getElementById('quantity').value) || 0;
+            const description = document.getElementById('description').value;
+            const date = document.getElementById('date').value || new Date().toISOString().split('T')[0];
+            transactions.push({ id: Date.now(), type, amount, quantity, description, date });
+            localStorage.setItem('transactions', JSON.stringify(transactions));
+            alert('Transaction added!');
+            this.reset();
+            updateDashboard();
+        });
+
+        // Toggle Amount/Quantity
+        document.getElementById('type').addEventListener('change', function() {
+            const isMoney = this.value.includes('uang');
+            document.getElementById('amountGroup').style.display = isMoney ? 'block' : 'none';
+            document.getElementById('quantityGroup').style.display = isMoney ? 'none' : 'block';
+        });
+
+        // Update History
+        function updateHistory() {
+            const list = document.getElementById('historyList');
+            list.innerHTML = '';
+            transactions.forEach(t => {
+                const div = document.createElement('div');
+                div.className = 'history-item';
+                div.innerHTML = `<strong>${t.type}:</strong> ${t.amount ? 'Rp ' + t.amount.toLocaleString('id-ID') : t.quantity + ' items'} - ${t.description} (${t.date})`;
+                list.appendChild(div);
+            });
+        }
+
+        // QR Generator
+        function generateQR() {
+            try {
+                const totals = { uangMasuk: 0, uangKeluar: 0, barangMasuk: 0, barangKeluar: 0 };
+                transactions.forEach(t => {
+                    if (t.type === 'uangMasuk') totals.uangMasuk += t.amount || 0;
+                    if (t.type === 'uangKeluar') totals.uangKeluar += t.amount || 0;
+                    if (t.type === 'barangMasuk') totals.barangMasuk += t.quantity || 0;
+                    if (t.type === 'barangKeluar') totals.barangKeluar += t.quantity || 0;
+                });
+                const data = transactions.length > 0 
+                    ? `Uang Masuk: ${totals.uangMasuk} | Uang Keluar: ${totals.uangKeluar} | Saldo: ${totals.uangMasuk - totals.uangKeluar} | Barang Masuk: ${totals.barangMasuk} | Barang Keluar: ${totals.barangKeluar} | Stok: ${totals.barangMasuk - totals.barangKeluar}`
+                    : 'No transactions yet. Add some data first!';
+                console.log('Generating QR with data:', data); // Debug
+                QRCode.toCanvas(document.getElementById('qrCanvas'), data, { width: 300, margin: 2 });
+                document.getElementById('qrDataText').textContent = 'Data: ' + data; // Tampilkan teks untuk copy
+                alert('QR Code generated! You can now scan it with your phone.');
+            } catch (error) {
+                console.error('Error generating QR:', error);
+                alert('Failed to generate QR. Check console for details.');
+            }
+        }
+
+        function downloadQR() {
+            const canvas = document.getElementById('qrCanvas');
+            if (!canvas.toDataURL) {
+                alert('No QR to download. Generate first!');
+                return;
+            }
+            const link = document.createElement('a');
+            link.download = 'summary_qr.png';
+            link.href = canvas.toDataURL();
+            link.click();
+        }
+
+        // QR Scanner
+        function startScan() {
+            if (scanner) scanner.clear();
+            scanner = new Html5QrcodeScanner('qr-reader', { qrbox: { width: 250, height: 250 }, fps: 5 });
+            scanner.render((decodedText) => {
+                document.getElementById('scanResult').innerHTML = `<p>Scanned: ${decodedText}</p>`;
+                scanner.clear();
+            }, (error) => {
+                console.warn('Scan error:', error);
+            });
+        }
+
+        // Init
+        document.getElementById('date').value = new Date().toISOString().split('T')[0];
+        updateDashboard();
+    </script>
+</body>
+</html>
